@@ -1,0 +1,10 @@
+{
+  "name": "MqttConnectionManager",
+  "version": "0.1.0",
+  "description": "MQTT client for Arduino with automatic reconnects, connection events, and topic handlers.",
+  "frameworks": "arduino",
+  "platforms": ["espressif32", "espressif8266"],
+  "dependencies": {
+    "knolleary/PubSubClient": "^2.8"
+  }
+}
