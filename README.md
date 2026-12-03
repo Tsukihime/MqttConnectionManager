@@ -98,7 +98,7 @@ void loop() {
 | `begin(host, port, clientId, username, password, packetBufferSize)` | Initializes MqttConnectionManager. Validates and stores connection settings, sets the broker address, and configures the PubSubClient buffer, which defaults to 2560 bytes. Returns `true` when configuration succeeds. Connection attempts run in `loop()`. |
 | `onConnect(handler)` | Registers a callback for each successful initial connection or reconnection. `loop()` calls it once, after attempting to restore registered subscriptions. |
 | `onDisconnect(handler)` | Registers a callback for the end of an active MQTT connection. `loop()` calls it once when it detects a drop. `disconnect()` or a successful `begin()` that replaces an active connection can call it synchronously. |
-| `subscribe(topic, handler)` | Registers a handler for an exact topic after a successful `begin()`. Returns `true` when the handler is saved. `loop()` sends subscription requests to the broker. Registering the same topic again replaces its handler. |
+| `subscribe(topic, handler)` | Registers a handler for an MQTT topic filter after a successful `begin()`. Filters can use `+` for one level and a final `#` for zero or more remaining levels; either wildcard must occupy a complete level. Returns `true` when the handler is saved. `loop()` sends subscription requests to the broker. Registering the same filter again replaces its handler. |
 | `publish(topic, payload, retain)` or `publish(topic, bytes, length, retain)` | Attempts to send text or bytes immediately at QoS 0. `retain` defaults to `false`. `true` means the packet was written to the network client. `false` can indicate a disconnected client, an oversized packet, or a network write error. The application can retry if needed. |
 | `loop()` | Maintains the MQTT connection, sends subscription requests, and processes incoming messages. |
 | `connected()` | Returns `true` when MqttConnectionManager is running and the MQTT connection is active. |
@@ -113,6 +113,8 @@ With the built-in `WiFiClient`, the first MQTT attempt runs on a call to `loop()
 
 After connecting, `loop()` resends registered subscription requests. If a network write fails for a subscription request, MqttConnectionManager schedules an automatic retry after at least five seconds.
 
-Subscriptions require an exact topic name. An incoming message handler receives the topic, a payload pointer, and the payload length in bytes. Both pointers are valid until the handler returns.
+Subscriptions accept MQTT topic filters, including wildcards. For example, `demo/board01/commands/#` matches `demo/board01/commands/power` and deeper command topics, while `demo/+/reading` matches one board level. `+` must occupy a complete level, and `#` must occupy the final complete level. As in MQTT, a leading wildcard does not match a topic whose first level starts with `$`; use an explicit filter such as `$SYS/#` for those topics.
+
+An incoming message handler receives the actual topic name, a payload pointer, and the payload length in bytes. Both pointers are valid until the handler returns.
 
 Call MqttConnectionManager methods from a single task and run `loop()` regularly. A callback can call `publish()` or `subscribe()`. Call `begin()`, `disconnect()`, and `loop()` outside callbacks.

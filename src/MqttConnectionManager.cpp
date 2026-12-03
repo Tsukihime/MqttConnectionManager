@@ -14,6 +14,82 @@ bool isExactTopic(const char* topic) {
     return topic && *topic && std::strpbrk(topic, "+#") == nullptr;
 }
 
+bool isValidTopicFilter(const char* filter) {
+    if (!filter || !*filter) {
+        return false;
+    }
+
+    for (const char* level = filter; *level;) {
+        const char* levelEnd = std::strchr(level, '/');
+        if (!levelEnd) {
+            levelEnd = level + std::strlen(level);
+        }
+
+        for (const char* ch = level; ch != levelEnd; ++ch) {
+            if (*ch == '#' && (ch != level || ch + 1 != levelEnd || levelEnd[0] != '\0')) {
+                return false;
+            }
+            if (*ch == '+' && (ch != level || ch + 1 != levelEnd)) {
+                return false;
+            }
+        }
+
+        if (*levelEnd == '\0') {
+            break;
+        }
+        level = levelEnd + 1;
+    }
+    return true;
+}
+
+bool matchesTopicFilter(const char* filter, const char* topic) {
+    if (!filter || !topic || !*topic) {
+        return false;
+    }
+
+    // MQTT wildcard filters at the first level do not match system topics.
+    if ((filter[0] == '+' || filter[0] == '#') && topic[0] == '$') {
+        return false;
+    }
+
+    const char* filterLevel = filter;
+    const char* topicLevel = topic;
+    while (true) {
+        const char* filterEnd = std::strchr(filterLevel, '/');
+        if (!filterEnd) {
+            filterEnd = filterLevel + std::strlen(filterLevel);
+        }
+        const char* topicEnd = std::strchr(topicLevel, '/');
+        if (!topicEnd) {
+            topicEnd = topicLevel + std::strlen(topicLevel);
+        }
+
+        const size_t filterLength = static_cast<size_t>(filterEnd - filterLevel);
+        const size_t topicLength = static_cast<size_t>(topicEnd - topicLevel);
+        if (filterLength == 1 && filterLevel[0] == '#') {
+            return true;
+        }
+        if (!(filterLength == 1 && filterLevel[0] == '+') &&
+            (filterLength != topicLength || std::memcmp(filterLevel, topicLevel, filterLength) != 0)) {
+            return false;
+        }
+
+        const bool filterHasMore = *filterEnd == '/';
+        const bool topicHasMore = *topicEnd == '/';
+        if (!filterHasMore) {
+            return !topicHasMore;
+        }
+        if (!topicHasMore) {
+            // A trailing /# matches zero remaining topic levels (for example,
+            // "sensors/#" matches both "sensors" and "sensors/room/temp").
+            return std::strcmp(filterEnd + 1, "#") == 0;
+        }
+
+        filterLevel = filterEnd + 1;
+        topicLevel = topicEnd + 1;
+    }
+}
+
 bool fitsPacket(size_t bufferSize, size_t overhead, size_t topicLength, size_t payloadLength = 0) {
     return bufferSize >= overhead && topicLength <= bufferSize - overhead &&
            payloadLength <= bufferSize - overhead - topicLength;
@@ -85,7 +161,7 @@ void MqttConnectionManager::onDisconnect(ConnectionHandler handler) {
 }
 
 bool MqttConnectionManager::subscribe(const char* topic, MessageHandler handler) {
-    if (!running_ || !handler || !isExactTopic(topic) ||
+    if (!running_ || !handler || !isValidTopicFilter(topic) ||
         !fitsPacket(client_.getBufferSize(), SubscribeOverhead, std::strlen(topic))) {
         return false;
     }
@@ -208,7 +284,7 @@ void MqttConnectionManager::updateConnectionState(bool active) {
 
 void MqttConnectionManager::dispatchMessage(const char* topic, const uint8_t* payload, unsigned int length) {
     for (const auto& subscription : subscriptions_) {
-        if (subscription.topic != topic) {
+        if (!matchesTopicFilter(subscription.topic.c_str(), topic)) {
             continue;
         }
 
